@@ -29,7 +29,7 @@ function escapeHtml(value) {
   })[character]);
 }
 
-function printPayslip(slip) {
+export function printPayslip(slip) {
   const printWindow = window.open("", "_blank", "width=900,height=700");
   if (!printWindow) {
     toast.error("Izinkan pop-up untuk mencetak slip gaji.");
