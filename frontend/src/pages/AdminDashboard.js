@@ -48,6 +48,18 @@ export default function AdminDashboard() {
   }, [navigate]);
 
   useEffect(() => {
+    const interval = window.setInterval(async () => {
+      try {
+        const { data } = await api.get("/attendance/missing");
+        setMissingAttendance(data);
+      } catch {
+        // Keep the most recent attendance status if a background refresh fails.
+      }
+    }, 15000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
     if (!checking) fetchAttendance();
   }, [checking, fetchAttendance]);
 
@@ -127,12 +139,14 @@ export default function AdminDashboard() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className={`text-sm font-extrabold ${missingAttendance.count ? "text-amber-950" : "text-emerald-900"}`}>
-                {missingAttendance.count ? "Pengingat absensi hari ini" : "Absensi hari ini lengkap"}
+                {missingAttendance.is_holiday ? "Hari libur mingguan" : missingAttendance.count && missingAttendance.status === "closed" ? "Ketidakhadiran hari ini" : missingAttendance.count ? "Pengingat absensi hari ini" : "Absensi hari ini lengkap"}
               </h2>
               <p className={`mt-1 text-sm ${missingAttendance.count ? "text-amber-900" : "text-emerald-800"}`}>
-                {missingAttendance.count
-                  ? `${missingAttendance.count} marketing aktif belum tercatat absen${missingAttendance.date ? ` pada ${formatTanggal(missingAttendance.date)}` : ""}.`
-                  : "Semua marketing aktif sudah tercatat hadir hari ini."}
+                {missingAttendance.is_holiday
+                  ? "Marketing libur setiap hari Minggu. Tidak ada absensi atau potongan ketidakhadiran hari ini."
+                  : missingAttendance.count
+                    ? `${missingAttendance.count} marketing aktif ${missingAttendance.status === "closed" ? "tidak tercatat hadir sebelum batas absensi" : "belum tercatat absen"}${missingAttendance.date ? ` pada ${formatTanggal(missingAttendance.date)}` : ""}${missingAttendance.status === "open" ? `; batas pukul ${missingAttendance.cutoff} WIB` : "."}`
+                    : "Semua marketing aktif sudah tercatat hadir hari ini."}
               </p>
               {missingAttendance.count > 0 && (
                 <p className="mt-2 text-sm leading-6 text-slate-700" data-testid="attendance-reminder-names">
@@ -180,6 +194,7 @@ export default function AdminDashboard() {
               month={currentMonth}
               onMonthChange={() => {}}
               showMonthPicker={false}
+              attendanceWindow={missingAttendance}
               emptyMessage="Belum ada rekap bulan berjalan."
             />
           </TabsContent>
@@ -188,6 +203,7 @@ export default function AdminDashboard() {
               month={archiveMonth}
               onMonthChange={setArchiveMonth}
               includeAllMarketing
+              attendanceWindow={missingAttendance}
               emptyMessage="Belum ada data marketing untuk bulan ini."
             />
           </TabsContent>

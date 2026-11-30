@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { toast } from "sonner";
-import { Download, Eye, History, ImageOff, Minus, Pencil, Plus, Printer, ReceiptText, Search, Trash2 } from "lucide-react";
+import { CalendarDays, Clock3, Download, Eye, History, ImageOff, Minus, Pencil, Plus, Printer, ReceiptText, Search, Trash2 } from "lucide-react";
 import api, { API_BASE, formatApiError, formatRupiah, formatTanggal } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,13 +53,14 @@ function adjustmentKindLabel(kind, amount) {
   return amount > 0 ? "Tambahan gaji" : "Potongan lain";
 }
 
-function getReportDays(month) {
+function getReportDays(month, attendanceWindow) {
   const [year, monthNumber] = month.split("-").map(Number);
   const firstDay = new Date(year, monthNumber - 1, 1);
   const lastDayOfMonth = new Date(year, monthNumber, 0);
-  const today = new Date();
-  const currentMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
-  const lastDay = month === currentMonth ? today : lastDayOfMonth;
+  const today = attendanceWindow?.date || new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" });
+  const currentMonth = today.slice(0, 7);
+  const todayDate = new Date(`${today}T00:00:00`);
+  const lastDay = month === currentMonth ? todayDate : lastDayOfMonth;
   const days = [];
 
   for (let date = new Date(firstDay); date <= lastDay; date.setDate(date.getDate() + 1)) {
@@ -88,6 +89,13 @@ function downloadCsv(filename, rows) {
   URL.revokeObjectURL(url);
 }
 
+function dayStatus(item) {
+  if (item.attended) return "Hadir";
+  if (item.is_holiday) return "Libur Minggu";
+  if (item.is_pending) return "Menunggu batas absensi";
+  return "Tidak absen";
+}
+
 function printMonthlyReport(title, dailyRecords, adjustments = []) {
   const presentDays = dailyRecords.filter((item) => item.attended).length;
   const adjustmentTotal = adjustments.reduce((sum, item) => sum + item.amount, 0);
@@ -99,9 +107,9 @@ function printMonthlyReport(title, dailyRecords, adjustments = []) {
           <td>${index + 1}</td>
           <td>${formatTanggal(item.date)}</td>
           <td>${item.day_name}</td>
-          <td>${item.attended ? "Hadir" : "Tidak absen"}</td>
-          <td>${item.photo_url ? `<img src="${photoUrl(item.photo_url)}" alt="" />` : "Kosong"}</td>
-          <td>${item.attended ? formatRupiah(DAILY_RATE) : formatRupiah(0)}</td>
+          <td>${dayStatus(item)}</td>
+          <td>${item.photo_url ? `<img src="${photoUrl(item.photo_url)}" alt="" />` : item.is_holiday ? "Libur Minggu" : item.is_pending ? "Menunggu" : "Kosong"}</td>
+          <td>${item.is_holiday ? "Tidak dihitung" : item.is_pending ? "Menunggu" : item.attended ? formatRupiah(DAILY_RATE) : formatRupiah(0)}</td>
         </tr>
       `
     )
@@ -160,6 +168,7 @@ export default function RecapTable({
   onMonthChange,
   showMonthPicker = true,
   includeAllMarketing = false,
+  attendanceWindow = null,
   emptyMessage = "Tidak ada rekap yang cocok.",
 }) {
   const [recap, setRecap] = useState([]);
@@ -259,8 +268,9 @@ export default function RecapTable({
       return map;
     }, {});
 
-    return getReportDays(month).map((date) => {
+    return getReportDays(month, attendanceWindow).map((date) => {
       const record = recordByDate[date];
+      const isHoliday = !record && dayNameId(date) === "Minggu";
       return {
         id: record?.id || `${selectedRecap.name}-${date}`,
         name: selectedRecap.name,
@@ -268,9 +278,11 @@ export default function RecapTable({
         day_name: record?.day_name || dayNameId(date),
         photo_url: record?.photo_url || null,
         attended: Boolean(record),
+        is_holiday: isHoliday,
+        is_pending: !record && !isHoliday && date === attendanceWindow?.date && attendanceWindow?.status === "open",
       };
     });
-  }, [month, selectedRecap, selectedRecords]);
+  }, [attendanceWindow, month, selectedRecap, selectedRecords]);
   const selectedPresentDays = selectedDailyRecords.filter((item) => item.attended).length;
   const selectedBaseSalary = selectedPresentDays * DAILY_RATE;
   const selectedFinalSalary = selectedBaseSalary + selectedAdjustmentTotal;
@@ -393,8 +405,9 @@ export default function RecapTable({
         return map;
       }, {});
 
-      return getReportDays(month).map((date) => {
+      return getReportDays(month, attendanceWindow).map((date) => {
         const record = recordByDate[date];
+        const isHoliday = !record && dayNameId(date) === "Minggu";
         return {
           id: record?.id || `${name}-${date}`,
           name,
@@ -402,10 +415,12 @@ export default function RecapTable({
           day_name: record?.day_name || dayNameId(date),
           photo_url: record?.photo_url || null,
           attended: Boolean(record),
+          is_holiday: isHoliday,
+          is_pending: !record && !isHoliday && date === attendanceWindow?.date && attendanceWindow?.status === "open",
         };
       });
     },
-    [attendanceByName, month]
+    [attendanceByName, attendanceWindow, month]
   );
 
   const exportRecords = (records, filenameName = "semua-marketing") => {
@@ -415,9 +430,9 @@ export default function RecapTable({
         item.name,
         formatTanggal(item.date),
         item.day_name,
-        item.attended === false ? "Tidak absen" : "Hadir",
+        dayStatus(item),
         photoUrl(item.photo_url),
-        item.attended === false ? 0 : Math.round(DAILY_RATE),
+        item.is_holiday ? "Tidak dihitung" : item.attended === false ? 0 : Math.round(DAILY_RATE),
       ]),
     ];
     downloadCsv(`rekap-${filenameName}-${month}.csv`, rows);
@@ -431,9 +446,9 @@ export default function RecapTable({
         item.name,
         formatTanggal(item.date),
         item.day_name,
-        item.attended ? "Hadir" : "Tidak absen",
+        dayStatus(item),
         photoUrl(item.photo_url),
-        item.attended ? Math.round(DAILY_RATE) : 0,
+        item.is_holiday ? "Tidak dihitung" : item.attended ? Math.round(DAILY_RATE) : 0,
       ]),
       [],
       ["Penyesuaian Gaji"],
@@ -810,14 +825,8 @@ export default function RecapTable({
                       <p className="font-bold text-slate-900">{formatTanggal(item.date)}</p>
                       <p className="text-sm text-slate-500">{item.day_name}</p>
                     </div>
-                    <span
-                      className={
-                        item.attended
-                          ? "rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700"
-                          : "rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-500"
-                      }
-                    >
-                      {item.attended ? "Hadir" : "Kosong"}
+                    <span className={item.attended ? "rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700" : item.is_holiday ? "rounded-full bg-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700" : item.is_pending ? "rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800" : "rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-500"}>
+                      {item.attended ? "Hadir" : item.is_holiday ? "Libur" : item.is_pending ? "Menunggu" : "Kosong"}
                     </span>
                   </div>
                 </div>
@@ -828,6 +837,16 @@ export default function RecapTable({
                     className="h-64 w-full bg-slate-50 object-contain"
                     data-testid={`monthly-photo-${item.id}`}
                   />
+                ) : item.is_holiday ? (
+                  <div className="flex h-64 flex-col items-center justify-center gap-3 bg-slate-50 text-sm font-semibold text-slate-500">
+                    <CalendarDays className="h-7 w-7" strokeWidth={1.7} />
+                    Hari libur mingguan
+                  </div>
+                ) : item.is_pending ? (
+                  <div className="flex h-64 flex-col items-center justify-center gap-3 bg-amber-50 text-sm font-semibold text-amber-800">
+                    <Clock3 className="h-7 w-7" strokeWidth={1.7} />
+                    Menunggu batas pukul 20.00 WIB
+                  </div>
                 ) : (
                   <div className="flex h-64 flex-col items-center justify-center gap-3 bg-slate-50 text-sm font-semibold text-slate-400">
                     <ImageOff className="h-7 w-7" strokeWidth={1.7} />
@@ -835,7 +854,7 @@ export default function RecapTable({
                   </div>
                 )}
                 <div className="border-t border-slate-100 px-4 py-3 text-sm font-bold text-slate-700">
-                  Gaji hari ini: {item.attended ? formatRupiah(DAILY_RATE) : formatRupiah(0)}
+                  {item.is_holiday ? "Gaji tidak dihitung pada hari libur" : item.is_pending ? "Perhitungan hari ini menunggu pukul 20.00 WIB" : `Gaji hari ini: ${formatRupiah(item.attended ? DAILY_RATE : 0)}`}
                 </div>
               </article>
             ))}

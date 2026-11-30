@@ -1,5 +1,6 @@
 import os
 import unittest
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -151,6 +152,43 @@ class PayrollAuditTests(unittest.IsolatedAsyncioTestCase):
             result = await server.list_missing_attendance({"email": "admin@example.com"})
         self.assertEqual(result["names"], ["Belum Hadir"])
         self.assertEqual(marketing_collection.find.call_args.args[0]["name_lower"]["$nin"], ["sudah hadir"])
+
+    def test_attendance_window_uses_jakarta_cutoff_and_sunday_holiday(self):
+        tz = server.JAKARTA_TZ
+        self.assertTrue(server.attendance_window_status(datetime(2026, 11, 30, 19, 59, 59, tzinfo=tz))["can_submit"])
+        exactly_cutoff = server.attendance_window_status(datetime(2026, 11, 30, 20, 0, tzinfo=tz))
+        self.assertEqual(exactly_cutoff["status"], "closed")
+        self.assertFalse(exactly_cutoff["can_submit"])
+        utc_cutoff = server.attendance_window_status(datetime(2026, 11, 30, 13, 0, tzinfo=timezone.utc))
+        self.assertEqual(utc_cutoff["status"], "closed")
+        sunday = server.attendance_window_status(datetime(2026, 11, 29, 10, 0, tzinfo=tz))
+        self.assertEqual(sunday["status"], "holiday")
+        self.assertFalse(sunday["can_submit"])
+        with self.assertRaises(server.HTTPException) as error:
+            server.reject_sunday_attendance(datetime(2026, 11, 29).date())
+        self.assertEqual(error.exception.status_code, 400)
+
+    async def test_public_attendance_rejects_closed_window_before_processing(self):
+        closed = {"is_holiday": False, "can_submit": False}
+        with patch.object(server, "attendance_window_status", return_value=closed):
+            with self.assertRaises(server.HTTPException) as error:
+                await server.submit_attendance("Asep", None, "-6", "106", "10")
+        self.assertEqual(error.exception.status_code, 403)
+        self.assertIn("20.00 WIB", error.exception.detail)
+
+    async def test_sunday_missing_report_is_holiday_and_does_not_query_attendance(self):
+        sunday = {
+            "date": "2026-11-29", "status": "holiday", "is_holiday": True,
+            "cutoff_passed": False, "can_submit": False, "cutoff": "20:00", "server_time": "2026-11-29T10:00:00+07:00",
+        }
+        attendance = SimpleNamespace(distinct=AsyncMock())
+        with patch.object(server, "attendance_window_status", return_value=sunday), patch.object(
+            server, "db", SimpleNamespace(attendance=attendance)
+        ):
+            result = await server.list_missing_attendance({"email": "admin@example.com"})
+        self.assertEqual(result["status"], "holiday")
+        self.assertEqual(result["count"], 0)
+        attendance.distinct.assert_not_awaited()
 
 
 if __name__ == "__main__":

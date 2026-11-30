@@ -12,7 +12,7 @@ from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 from typing import Literal, Optional
 from pathlib import Path
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta, time as datetime_time
 from zoneinfo import ZoneInfo
 import os
 import uuid
@@ -275,6 +275,32 @@ async def record_salary_adjustment_audit(
 
 def today_jakarta():
     return datetime.now(JAKARTA_TZ).date()
+
+
+def attendance_window_status(now: Optional[datetime] = None) -> dict:
+    current = now or datetime.now(JAKARTA_TZ)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=JAKARTA_TZ)
+    else:
+        current = current.astimezone(JAKARTA_TZ)
+    is_holiday = current.weekday() == 6
+    cutoff_passed = current.time().replace(tzinfo=None) >= datetime_time(20, 0)
+    can_submit = not is_holiday and not cutoff_passed
+    return {
+        "date": current.date().isoformat(),
+        "day_name": DAY_NAMES_ID[current.weekday()],
+        "status": "holiday" if is_holiday else "open" if can_submit else "closed",
+        "is_holiday": is_holiday,
+        "cutoff_passed": cutoff_passed,
+        "can_submit": can_submit,
+        "cutoff": "20:00",
+        "server_time": current.isoformat(),
+    }
+
+
+def reject_sunday_attendance(date_value):
+    if date_value.weekday() == 6:
+        raise HTTPException(status_code=400, detail="Hari Minggu adalah hari libur. Absensi tidak dapat dicatat pada hari Minggu.")
 
 
 async def find_marketing_by_name(name: str) -> Optional[dict]:
@@ -595,6 +621,7 @@ async def create_attendance_correction(input: AttendanceCorrectionInput, current
             raise HTTPException(status_code=400, detail="Format tanggal koreksi tidak valid")
         if parsed_date > today_jakarta():
             raise HTTPException(status_code=400, detail="Tanggal koreksi tidak boleh di masa depan")
+        reject_sunday_attendance(parsed_date)
 
     attendance_id = ObjectId(input.attendance_id)
     attendance = await db.attendance.find_one({
@@ -650,6 +677,8 @@ async def review_attendance_correction(request_id: str, input: AttendanceCorrect
     attendance = None
     attendance_id = None
     if input.decision == "approve" and correction.get("corrected_date"):
+        corrected_date = datetime.strptime(correction["corrected_date"], "%Y-%m-%d").date()
+        reject_sunday_attendance(corrected_date)
         attendance_id = ObjectId(correction["attendance_id"])
         marketing_id = correction["marketing_id"]
         marketing = await db.marketing.find_one({"_id": ObjectId(marketing_id)})
@@ -805,6 +834,11 @@ async def list_available_marketing(q: Optional[str] = None):
             query["name_lower"]["$regex"] = re.escape(q)
     docs = await db.marketing.find(query).sort("name", 1).to_list(1000)
     return [serialize_marketing(d) for d in docs]
+
+
+@api_router.get("/attendance/status")
+async def get_attendance_status():
+    return attendance_window_status()
 
 
 @api_router.get("/marketing/profiles")
@@ -1016,18 +1050,23 @@ async def submit_attendance(
     longitude: str = Form(...),
     location_accuracy: Optional[str] = Form(None),
 ):
+    window = attendance_window_status()
+    if window["is_holiday"]:
+        raise HTTPException(status_code=403, detail="Hari Minggu adalah hari libur. Absensi tidak dibuka.")
+    if not window["can_submit"]:
+        raise HTTPException(status_code=403, detail="Waktu absensi hari ini berakhir pukul 20.00 WIB.")
     name = name.strip()
     if not name:
         raise HTTPException(status_code=400, detail="Nama lengkap wajib diisi")
     marketing = await require_registered_marketing(name)
     if (marketing.get("profile") or {}).get("is_active") is False:
         raise HTTPException(status_code=403, detail="Marketing sudah nonaktif")
-    today = today_jakarta()
+    server_now = datetime.fromisoformat(window["server_time"])
+    today = server_now.date()
     date_str = today.isoformat()
     existing = await db.attendance.find_one({"name_lower": marketing["name_lower"], "date": date_str})
     if existing:
         raise HTTPException(status_code=409, detail="Anda sudah melakukan absensi hari ini")
-    server_now = datetime.now(JAKARTA_TZ)
     location = parse_location(latitude, longitude, location_accuracy)
     address = reverse_geocode(location["latitude"], location["longitude"])
     location.update(
@@ -1074,7 +1113,10 @@ async def list_attendance(month: Optional[str] = None, admin=Depends(get_current
 
 @api_router.get("/attendance/missing")
 async def list_missing_attendance(admin=Depends(get_current_admin)):
-    date = today_jakarta().isoformat()
+    window = attendance_window_status()
+    date = window["date"]
+    if window["is_holiday"]:
+        return {**window, "names": [], "count": 0}
     attended_names = await db.attendance.distinct("name_lower", {"date": date})
     docs = await db.marketing.find(
         {
@@ -1083,7 +1125,7 @@ async def list_missing_attendance(admin=Depends(get_current_admin)):
         },
         {"name": 1},
     ).sort("name", 1).to_list(1000)
-    return {"date": date, "names": [doc["name"] for doc in docs], "count": len(docs)}
+    return {**window, "names": [doc["name"] for doc in docs], "count": len(docs)}
 
 
 @api_router.post("/attendance/manual", status_code=201)
@@ -1103,6 +1145,7 @@ async def add_attendance_manual(
         raise HTTPException(status_code=400, detail="Format tanggal tidak valid")
     if d > today_jakarta():
         raise HTTPException(status_code=400, detail="Tanggal absensi tidak boleh di masa depan")
+    reject_sunday_attendance(d)
     existing = await db.attendance.find_one({"name_lower": marketing["name_lower"], "date": date})
     if existing:
         raise HTTPException(status_code=409, detail="Data absensi untuk nama dan tanggal ini sudah ada")
@@ -1146,6 +1189,7 @@ async def update_attendance(
         raise HTTPException(status_code=400, detail="Format tanggal tidak valid")
     if d > today_jakarta():
         raise HTTPException(status_code=400, detail="Tanggal absensi tidak boleh di masa depan")
+    reject_sunday_attendance(d)
     dup = await db.attendance.find_one({"name_lower": marketing["name_lower"], "date": new_date, "_id": {"$ne": oid}})
     if dup:
         raise HTTPException(status_code=409, detail="Data absensi untuk nama dan tanggal ini sudah ada")

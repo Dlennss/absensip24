@@ -35,6 +35,7 @@ export default function MarketingDashboard() {
   const [month, setMonth] = useState(currentJakartaMonth);
   const [profile, setProfile] = useState(null);
   const [report, setReport] = useState(null);
+  const [attendanceWindow, setAttendanceWindow] = useState(null);
   const [salarySlip, setSalarySlip] = useState(null);
   const [correctionRequests, setCorrectionRequests] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -55,12 +56,14 @@ export default function MarketingDashboard() {
     setSalarySlip(null);
     setCorrectionRequests([]);
     try {
-      const [me, performance] = await Promise.all([
+      const [me, performance, windowStatus] = await Promise.all([
         marketingApi.get("/marketing/auth/me"),
         marketingApi.get("/marketing/me/performance", { params: { month } }),
+        marketingApi.get("/attendance/status"),
       ]);
       setProfile(me.data);
       setReport(performance.data);
+      setAttendanceWindow(windowStatus.data);
       const [slipResult, correctionResult] = await Promise.allSettled([
         marketingApi.get("/marketing/me/salary-slip", { params: { month } }),
         marketingApi.get("/marketing/me/correction-requests", { params: { month } }),
@@ -81,7 +84,20 @@ export default function MarketingDashboard() {
     }
   }, [month, navigate]);
 
+  const refreshAttendanceWindow = useCallback(async () => {
+    try {
+      const { data } = await marketingApi.get("/attendance/status");
+      setAttendanceWindow(data);
+    } catch {
+      // Keep the last server-confirmed window when a background refresh fails.
+    }
+  }, []);
+
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const interval = window.setInterval(refreshAttendanceWindow, 15000);
+    return () => window.clearInterval(interval);
+  }, [refreshAttendanceWindow]);
 
   const attendanceByDate = useMemo(() => new Map((report?.attendance || []).map((item) => [item.date, item])), [report]);
   const requestsByAttendance = useMemo(() => {
@@ -188,14 +204,16 @@ export default function MarketingDashboard() {
 
           <TabsContent value="attendance" className="mt-5 space-y-5">
             <section aria-label="Kalender absensi">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold text-slate-950">Kalender {monthLabel(month)}</h3><p className="text-xs text-slate-500">Hari tanpa tanda hadir berarti belum ada catatan.</p></div>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold text-slate-950">Kalender {monthLabel(month)}</h3><p className="text-xs text-slate-500">Minggu libur; hari kerja tanpa tanda hadir belum tercatat.</p></div>
               <div className="grid grid-cols-7 border-l border-t border-slate-200">
                 {["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].map((day) => <div key={day} className="border-b border-r border-slate-200 bg-slate-50 py-2 text-center text-xs font-semibold text-slate-600">{day}</div>)}
                 {calendar.map((date, index) => {
                   const entry = date ? attendanceByDate.get(date) : null;
                   const future = date && date > todayJakarta();
-                  return <div key={date || `blank-${index}`} className={`min-h-16 border-b border-r border-slate-200 p-1.5 sm:min-h-20 sm:p-2 ${!date ? "bg-slate-50/70" : entry ? "bg-emerald-50" : "bg-white"}`}>
-                    {date && <><span className={`text-xs font-semibold ${entry ? "text-emerald-800" : "text-slate-700"}`}>{Number(date.slice(-2))}</span>{entry ? <button type="button" onClick={() => setPhotoPreview(entry)} aria-label={`Lihat detail absensi ${dateLabel(date)}`} className="mt-1 block text-left text-[10px] font-bold text-emerald-700 underline-offset-2 hover:underline sm:text-xs">Hadir · Lihat</button> : !future && <p className="mt-1 text-[10px] text-slate-400 sm:text-xs">Belum tercatat</p>}</>}
+                  const isSunday = date && new Date(`${date}T00:00:00`).getDay() === 0;
+                  const pastCutoff = date && attendanceWindow && (date < attendanceWindow.date || (date === attendanceWindow.date && attendanceWindow.status === "closed"));
+                  return <div key={date || `blank-${index}`} className={`min-h-16 border-b border-r border-slate-200 p-1.5 sm:min-h-20 sm:p-2 ${!date ? "bg-slate-50/70" : entry ? "bg-emerald-50" : isSunday ? "bg-slate-100" : "bg-white"}`}>
+                    {date && <><span className={`text-xs font-semibold ${entry ? "text-emerald-800" : "text-slate-700"}`}>{Number(date.slice(-2))}</span>{entry ? <button type="button" onClick={() => setPhotoPreview(entry)} aria-label={`Lihat detail absensi ${dateLabel(date)}`} className="mt-1 block text-left text-[10px] font-bold text-emerald-700 underline-offset-2 hover:underline sm:text-xs">Hadir · Lihat</button> : isSunday ? <p className="mt-1 text-[10px] font-semibold text-slate-500 sm:text-xs">Libur</p> : pastCutoff ? <p className="mt-1 text-[10px] font-semibold text-red-700 sm:text-xs">Tidak absen</p> : !future && <p className="mt-1 text-[10px] text-slate-400 sm:text-xs">Belum tercatat</p>}</>}
                   </div>;
                 })}
               </div>

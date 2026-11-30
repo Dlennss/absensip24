@@ -12,6 +12,8 @@ const MAX_SIZE = 5 * 1024 * 1024;
 export default function AttendancePage() {
   const [name, setName] = useState("");
   const [marketing, setMarketing] = useState([]);
+  const [attendanceStatus, setAttendanceStatus] = useState(null);
+  const [attendanceStatusError, setAttendanceStatusError] = useState("");
   const [photo, setPhoto] = useState(null);
   const [preview, setPreview] = useState(null);
   const [location, setLocation] = useState(null);
@@ -24,6 +26,7 @@ export default function AttendancePage() {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
+  const attendanceDateRef = useRef(null);
 
   const getCurrentLocation = (onUpdate) =>
     new Promise((resolve, reject) => {
@@ -70,12 +73,16 @@ export default function AttendancePage() {
     });
 
   const today = new Date();
-  const tanggalLabel = today.toLocaleDateString("id-ID", {
+  const tanggalLabel = attendanceStatus?.date
+    ? new Date(`${attendanceStatus.date}T00:00:00`).toLocaleDateString("id-ID", {
+      weekday: "long", day: "numeric", month: "long", year: "numeric",
+    })
+    : today.toLocaleDateString("id-ID", {
     weekday: "long",
     day: "numeric",
     month: "long",
     year: "numeric",
-  });
+    });
   const normalizedName = name.trim().toLowerCase();
   const matchedMarketing = useMemo(
     () => marketing.find((item) => item.name.toLowerCase() === normalizedName),
@@ -97,9 +104,27 @@ export default function AttendancePage() {
     }
   };
 
+  const fetchAttendanceStatus = useCallback(async () => {
+    try {
+      const { data } = await axios.get(`${API}/attendance/status`);
+      if (attendanceDateRef.current && attendanceDateRef.current !== data.date) fetchMarketing();
+      attendanceDateRef.current = data.date;
+      setAttendanceStatus(data);
+      setAttendanceStatusError("");
+    } catch {
+      setAttendanceStatusError("Jadwal absensi belum dapat diperiksa. Coba muat ulang status.");
+    }
+  }, []);
+
   useEffect(() => {
     fetchMarketing();
   }, []);
+
+  useEffect(() => {
+    fetchAttendanceStatus();
+    const interval = window.setInterval(fetchAttendanceStatus, 15000);
+    return () => window.clearInterval(interval);
+  }, [fetchAttendanceStatus]);
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -151,6 +176,10 @@ export default function AttendancePage() {
   };
 
   const startCamera = async () => {
+    if (!attendanceStatus?.can_submit) {
+      toast.error(attendanceStatus?.is_holiday ? "Hari Minggu adalah hari libur." : "Waktu absensi hari ini sudah berakhir.");
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError("Browser ini belum mendukung kamera langsung.");
       return;
@@ -312,6 +341,12 @@ export default function AttendancePage() {
     }
     setSubmitting(true);
     try {
+      const { data: currentStatus } = await axios.get(`${API}/attendance/status`);
+      setAttendanceStatus(currentStatus);
+      if (!currentStatus.can_submit) {
+        toast.error(currentStatus.is_holiday ? "Hari Minggu adalah hari libur. Absensi tidak dibuka." : "Waktu absensi hari ini berakhir pukul 20.00 WIB.");
+        return;
+      }
       const formData = new FormData();
       formData.append("name", matchedMarketing.name);
       formData.append("photo", photo);
@@ -325,8 +360,10 @@ export default function AttendancePage() {
       setPreview(null);
       setLocation(null);
       fetchMarketing();
+      fetchAttendanceStatus();
     } catch (err) {
       toast.error(formatApiError(err));
+      if (err?.response?.status === 403) fetchAttendanceStatus();
     } finally {
       setSubmitting(false);
     }
@@ -345,6 +382,21 @@ export default function AttendancePage() {
             <p className="text-sm font-semibold text-emerald-700">Form Absensi Hari Ini</p>
             <p className="mt-1 text-sm text-slate-500">{tanggalLabel}</p>
           </div>
+
+          {attendanceStatusError ? (
+            <div role="alert" className="mb-5 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              <span>{attendanceStatusError}</span>
+              <Button type="button" variant="outline" size="sm" onClick={fetchAttendanceStatus}>Coba lagi</Button>
+            </div>
+          ) : attendanceStatus?.is_holiday ? (
+            <div role="status" className="mb-5 rounded-lg border border-slate-200 bg-slate-100 p-3 text-sm font-semibold text-slate-700">Minggu adalah hari libur. Absensi dibuka kembali hari Senin.</div>
+          ) : attendanceStatus && !attendanceStatus.can_submit ? (
+            <div role="status" className="mb-5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">Waktu absensi hari ini telah berakhir. Batas pengiriman pukul 20.00 WIB.</div>
+          ) : attendanceStatus ? (
+            <div role="status" className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Absensi tersedia sampai pukul 20.00 WIB.</div>
+          ) : (
+            <p role="status" className="mb-5 text-sm text-slate-500">Memeriksa jadwal absensi...</p>
+          )}
 
           <div className="space-y-6">
           <div className="space-y-2">
@@ -383,7 +435,7 @@ export default function AttendancePage() {
             )}
             {!name && marketing.length === 0 && (
               <p className="text-xs font-semibold text-amber-700">
-                Admin perlu menambahkan nama marketing terlebih dahulu.
+                {attendanceStatus?.is_holiday ? "Hari Minggu libur, tidak ada absensi." : attendanceStatus && !attendanceStatus.can_submit ? "Waktu absensi hari ini sudah berakhir." : "Admin perlu menambahkan nama marketing terlebih dahulu."}
               </p>
             )}
           </div>
@@ -475,6 +527,7 @@ export default function AttendancePage() {
                   <Button
                     type="button"
                     onClick={startCamera}
+                    disabled={!attendanceStatus?.can_submit || Boolean(attendanceStatusError)}
                     className="h-11 rounded-lg bg-emerald-600 font-bold hover:bg-emerald-700"
                     data-testid="attendance-start-camera-button"
                   >
@@ -517,11 +570,11 @@ export default function AttendancePage() {
           <Button
             type="submit"
             data-testid="attendance-submit-button"
-            disabled={submitting || !matchedMarketing}
+            disabled={submitting || !matchedMarketing || !attendanceStatus?.can_submit || Boolean(attendanceStatusError)}
             className="h-12 w-full rounded-lg bg-emerald-600 text-base font-bold shadow-lg shadow-emerald-900/15 transition duration-200 hover:-translate-y-0.5 hover:bg-emerald-700"
           >
             <ClipboardCheck className="mr-1 h-5 w-5" strokeWidth={1.7} />
-            {submitting ? "Mengirim..." : "Kirim Absensi"}
+            {submitting ? "Mengirim..." : attendanceStatus?.is_holiday ? "Libur Minggu" : attendanceStatus && !attendanceStatus.can_submit ? "Absensi Ditutup" : "Kirim Absensi"}
           </Button>
           </div>
           </form>
