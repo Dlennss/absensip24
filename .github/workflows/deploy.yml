@@ -18,6 +18,41 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify deployment configuration and SSH connectivity
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+        run: |
+          python - <<'PY'
+          import os
+          import socket
+          import sys
+
+          required = ("SERVER_HOST", "SERVER_USER", "SERVER_PORT", "SERVER_SSH_KEY")
+          missing = [name for name in required if not os.environ.get(name, "").strip()]
+          if missing:
+              print(f"::error::Missing repository secrets: {', '.join(missing)}")
+              sys.exit(1)
+
+          host = os.environ["SERVER_HOST"].strip()
+          try:
+              port = int(os.environ["SERVER_PORT"])
+              if not 1 <= port <= 65535:
+                  raise ValueError
+          except ValueError:
+              print("::error::SERVER_PORT must be a number between 1 and 65535.")
+              sys.exit(1)
+
+          try:
+              with socket.create_connection((host, port), timeout=10):
+                  pass
+          except OSError as error:
+              print(f"::error::Cannot reach SSH server {host}:{port}: {error}")
+              sys.exit(1)
+          PY
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -33,22 +68,13 @@ jobs:
           npm ci
           npm run build
 
-      - name: Verify deployment key is configured
-        env:
-          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
-        run: |
-          if [ -z "$SERVER_SSH_KEY" ]; then
-            echo "::error::Add the SERVER_SSH_KEY repository secret before deploying."
-            exit 1
-          fi
-
       - name: Upload backend source
         uses: appleboy/scp-action@v0.1.7
         with:
-          host: 103.31.39.97
-          username: root
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
-          port: "22"
+          port: ${{ secrets.SERVER_PORT }}
           source: "backend/*"
           target: /tmp/absensip24-deploy/backend
           strip_components: 1
@@ -57,10 +83,10 @@ jobs:
       - name: Upload frontend build
         uses: appleboy/scp-action@v0.1.7
         with:
-          host: 103.31.39.97
-          username: root
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
-          port: "22"
+          port: ${{ secrets.SERVER_PORT }}
           source: "frontend/build/*"
           target: /tmp/absensip24-deploy/frontend
           strip_components: 2
@@ -69,10 +95,10 @@ jobs:
       - name: Install backend dependencies and restart services
         uses: appleboy/ssh-action@v1.0.3
         with:
-          host: 103.31.39.97
-          username: root
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
-          port: "22"
+          port: ${{ secrets.SERVER_PORT }}
           script: |
             set -e
             BACKEND_DIR="${{ env.BACKEND_SOURCE_DIR }}"
