@@ -1395,10 +1395,8 @@ async def build_salary_slip(marketing: dict, month: str) -> dict:
     ]
     attendance_days = len(attendance)
     attendance_pay = int(attendance_days * BASE_SALARY / WORKING_DAYS + 0.5)
-    period_closed = month < today_jakarta().strftime("%Y-%m")
-    salary_basis = max(BASE_SALARY, attendance_pay) if period_closed else attendance_pay
-    gross_pay = salary_basis + sum(item["amount"] for item in earnings)
-    absence_deduction = max(0, salary_basis - attendance_pay)
+    gross_pay = attendance_pay + sum(item["amount"] for item in earnings)
+    absence_deduction = 0
     ptkp_status = profile_values(marketing).get("ptkp_by_year", {}).get(month[:4], "")
     ter_category = PTKP_TER_CATEGORY.get(ptkp_status)
     annual_reconciliation_required = month.endswith("-12")
@@ -1412,7 +1410,7 @@ async def build_salary_slip(marketing: dict, month: str) -> dict:
         "month": month,
         "attendance_days": attendance_days,
         "daily_rate": BASE_SALARY / WORKING_DAYS,
-        "attendance_pay": salary_basis,
+        "attendance_pay": attendance_pay,
         "absence_deduction": absence_deduction,
         "absence_notes": absence_notes,
         "cash_advance_deduction": cash_advance_deduction,

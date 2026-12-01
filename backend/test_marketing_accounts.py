@@ -123,6 +123,42 @@ class MarketingAccountTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(slip["net_pay"], 298692)
         self.assertEqual(slip["absence_notes"], ["Izin"])
 
+    async def test_closed_month_salary_is_still_based_on_attendance(self):
+        marketing = {"_id": ObjectId(), "name": "Sari", "name_lower": "sari", "profile": {"ptkp_by_year": {"2026": "TK/0"}}}
+        attendance = self.cursor_with([{}])
+        adjustments = self.cursor_with([])
+        database = SimpleNamespace(
+            attendance=SimpleNamespace(find=Mock(return_value=attendance)),
+            salary_adjustments=SimpleNamespace(find=Mock(return_value=adjustments)),
+            salary_slips=SimpleNamespace(find_one=AsyncMock(return_value=None)),
+        )
+        with patch.object(server, "db", database), patch.object(server, "monthly_ter", return_value=(0, 0)):
+            slip = await server.build_salary_slip(marketing, "2026-11")
+
+        self.assertEqual(slip["attendance_days"], 1)
+        self.assertEqual(slip["attendance_pay"], 153846)
+        self.assertEqual(slip["gross_pay"], 153846)
+        self.assertEqual(slip["absence_deduction"], 0)
+        self.assertEqual(slip["total_deductions"], 0)
+        self.assertEqual(slip["net_pay"], 153846)
+
+    async def test_no_attendance_means_no_base_salary_after_month_close(self):
+        marketing = {"_id": ObjectId(), "name": "Sari", "name_lower": "sari", "profile": {"ptkp_by_year": {"2026": "TK/0"}}}
+        attendance = self.cursor_with([])
+        adjustments = self.cursor_with([])
+        database = SimpleNamespace(
+            attendance=SimpleNamespace(find=Mock(return_value=attendance)),
+            salary_adjustments=SimpleNamespace(find=Mock(return_value=adjustments)),
+            salary_slips=SimpleNamespace(find_one=AsyncMock(return_value=None)),
+        )
+        with patch.object(server, "db", database), patch.object(server, "monthly_ter", return_value=(0, 0)):
+            slip = await server.build_salary_slip(marketing, "2026-11")
+
+        self.assertEqual(slip["attendance_pay"], 0)
+        self.assertEqual(slip["gross_pay"], 0)
+        self.assertEqual(slip["absence_deduction"], 0)
+        self.assertEqual(slip["net_pay"], 0)
+
     def test_salary_and_correction_personal_routes_require_marketing_auth(self):
         paths = {
             "/api/marketing/me/salary-slip",
