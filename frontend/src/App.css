@@ -1,3 +1,167 @@
 .App {
     min-height: 100vh;
 }
+
+.attendance-page {
+    background: linear-gradient(180deg, #edf4f3 0, #f6f8fa 280px, #f6f8fa 100%);
+}
+
+.attendance-panel {
+    border-color: #e3e9ed;
+    box-shadow: 0 14px 38px rgb(15 23 42 / 0.08), 0 2px 7px rgb(15 23 42 / 0.035);
+    animation: attendance-enter 360ms ease-out both;
+}
+
+.attendance-brand-mark {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    place-items: center;
+    overflow: hidden;
+    border: 1px solid #dce5e9;
+    border-radius: 8px;
+    background: #06111f;
+}
+
+.attendance-brand-mark img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.attendance-status {
+    min-height: 42px;
+    border: 1px solid transparent;
+    font-weight: 600;
+    line-height: 1.45;
+}
+
+.attendance-status--open {
+    border-color: #b9e7d2;
+    background: #effaf4;
+    color: #126747;
+}
+
+.attendance-status--closed {
+    border-color: #eed9a9;
+    background: #fff9eb;
+    color: #805a17;
+}
+
+.attendance-status--holiday {
+    border-color: #d9e2e8;
+    background: #f3f6f8;
+    color: #4c5d6b;
+}
+
+.attendance-status--error {
+    border-color: #efcaca;
+    background: #fff5f4;
+    color: #9b3434;
+}
+
+.attendance-status--loading {
+    border-color: #d9e3e8;
+    background: #f4f7f8;
+    color: #566875;
+}
+
+.attendance-camera-section {
+    transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.attendance-camera-section:focus-within {
+    border-color: #78bfa4;
+    box-shadow: 0 0 0 3px rgb(8 129 92 / 0.08);
+}
+
+.attendance-camera-viewport {
+    width: 100%;
+    max-width: 440px;
+    aspect-ratio: 1;
+    margin-inline: auto;
+}
+
+.attendance-camera-empty {
+    background: #f5f8f8;
+}
+
+.attendance-camera-icon {
+    border: 1px solid #e1e9e8;
+    box-shadow: 0 4px 12px rgb(15 23 42 / 0.05);
+}
+
+.attendance-captured-photo-frame {
+    position: relative;
+    width: 100%;
+    max-width: 440px;
+    margin-inline: auto;
+    overflow: hidden;
+    border: 1px solid #dce5e7;
+    border-radius: 8px;
+    background: #0c1723;
+}
+
+.attendance-photo-preview {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    max-height: 440px;
+    object-fit: cover;
+    animation: photo-reveal 240ms ease-out both;
+}
+
+.attendance-photo-caption {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    max-width: calc(100% - 20px);
+    border-radius: 6px;
+    background: rgb(8 47 37 / 0.88);
+    padding: 8px 10px;
+    color: white;
+    font-size: 12px;
+    font-weight: 650;
+    backdrop-filter: blur(6px);
+}
+
+.attendance-photo-hint {
+    color: #6b7883;
+}
+
+@keyframes attendance-enter {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes photo-reveal {
+    from {
+        opacity: 0.45;
+        transform: scale(1.01);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .attendance-panel,
+    .attendance-photo-preview {
+        animation: none;
+    }
+
+    .attendance-camera-section {
+        transition: none;
+    }
+}

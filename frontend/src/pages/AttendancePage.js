@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import axios from "axios";
 import { toast } from "sonner";
-import { Camera, CalendarDays, ClipboardCheck, MapPin, RefreshCw, ShieldCheck, User, X } from "lucide-react";
+import { Camera, CalendarDays, CalendarOff, CheckCircle2, CircleAlert, ClipboardCheck, Clock3, MapPin, RefreshCw, ShieldCheck, User, X } from "lucide-react";
 import { API, formatApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -94,6 +94,10 @@ export default function AttendancePage() {
       .filter((item) => item.name.toLowerCase().includes(normalizedName))
       .slice(0, 8);
   }, [marketing, normalizedName]);
+  useEffect(() => {
+    if (!preview) return undefined;
+    return () => URL.revokeObjectURL(preview);
+  }, [preview]);
 
   const fetchMarketing = async () => {
     try {
@@ -370,35 +374,52 @@ export default function AttendancePage() {
   };
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(135deg,#f8fafc_0%,#eef6f4_55%,#fff7ed_100%)] px-4 py-6 sm:px-6 lg:px-8">
-      <main className="mx-auto flex min-h-[calc(100vh-3rem)] w-full max-w-xl items-center justify-center" data-testid="attendance-page">
+    <div className="attendance-page min-h-screen px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
+      <main className="attendance-main mx-auto flex min-h-[calc(100vh-3rem)] w-full max-w-xl items-start justify-center py-2 sm:items-center" data-testid="attendance-page">
         <section className="w-full">
           <form
             onSubmit={handleSubmit}
-            className="mx-auto w-full max-w-xl rounded-lg border border-white/80 bg-white/90 p-5 shadow-2xl shadow-slate-900/10 backdrop-blur sm:p-7 lg:p-8"
+            className="attendance-panel mx-auto w-full rounded-lg border bg-white p-5 sm:p-7"
             data-testid="attendance-form"
           >
-          <div className="mb-6 border-b border-slate-200 pb-5">
-            <p className="text-sm font-semibold text-emerald-700">Form Absensi Hari Ini</p>
-            <p className="mt-1 text-sm text-slate-500">{tanggalLabel}</p>
-          </div>
+          <header className="attendance-header mb-5 flex items-center gap-3 border-b border-slate-200 pb-5">
+            <div className="attendance-brand-mark" aria-hidden="true">
+              <img src="/favicon.png" alt="" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase text-emerald-800">PT Mitra Pulsa Nasional</p>
+              <h1 className="mt-1 text-xl font-extrabold text-slate-950 sm:text-2xl">Absensi Marketing</h1>
+            </div>
+          </header>
 
           {attendanceStatusError ? (
-            <div role="alert" className="mb-5 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-              <span>{attendanceStatusError}</span>
-              <Button type="button" variant="outline" size="sm" onClick={fetchAttendanceStatus}>Coba lagi</Button>
+            <div role="alert" className="attendance-status attendance-status--error mb-5 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm">
+              <CircleAlert className="h-4 w-4 shrink-0" />
+              <span className="min-w-0 flex-1">{attendanceStatusError}</span>
+              <Button type="button" variant="outline" size="sm" onClick={fetchAttendanceStatus} className="shrink-0">Coba lagi</Button>
             </div>
           ) : attendanceStatus?.is_holiday ? (
-            <div role="status" className="mb-5 rounded-lg border border-slate-200 bg-slate-100 p-3 text-sm font-semibold text-slate-700">Minggu adalah hari libur. Absensi dibuka kembali hari Senin.</div>
+            <div role="status" className="attendance-status attendance-status--holiday mb-5 flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm">
+              <CalendarOff className="h-4 w-4 shrink-0" />
+              <span>Minggu adalah hari libur.</span>
+            </div>
           ) : attendanceStatus && !attendanceStatus.can_submit ? (
-            <div role="status" className="mb-5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">Waktu absensi hari ini telah berakhir. Batas pengiriman pukul 20.00 WIB.</div>
+            <div role="status" className="attendance-status attendance-status--closed mb-5 flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm">
+              <Clock3 className="h-4 w-4 shrink-0" />
+              <span>Absensi ditutup pukul 20.00 WIB.</span>
+            </div>
           ) : attendanceStatus ? (
-            <div role="status" className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Absensi tersedia sampai pukul 20.00 WIB.</div>
+            <div role="status" className="attendance-status attendance-status--open mb-5 flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>Absensi tersedia sampai pukul 20.00 WIB.</span>
+            </div>
           ) : (
-            <p role="status" className="mb-5 text-sm text-slate-500">Memeriksa jadwal absensi...</p>
+            <p role="status" className="attendance-status attendance-status--loading mb-5 flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm">
+              <RefreshCw className="h-4 w-4 animate-spin" /> Memeriksa jadwal absensi...
+            </p>
           )}
 
-          <div className="space-y-6">
+          <div className="space-y-5">
           <div className="space-y-2">
             <Label htmlFor="name" className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <User className="h-4 w-4 text-emerald-700" strokeWidth={1.7} /> Nama Lengkap
@@ -457,22 +478,28 @@ export default function AttendancePage() {
               <Camera className="h-4 w-4 text-emerald-700" strokeWidth={1.7} /> Foto Absensi
             </Label>
             <div
-              className="overflow-hidden rounded-lg border-2 border-dashed border-slate-300 bg-slate-50"
+              className="attendance-camera-section overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
               data-testid="attendance-camera-section"
             >
               {preview ? (
-                <div className="p-4">
-                  <img
-                    src={preview}
-                    alt="Pratinjau selfie"
-                    className="max-h-72 w-full rounded-md border border-slate-200 bg-white object-contain"
-                    data-testid="attendance-photo-preview"
-                  />
+                <div className="attendance-captured-photo p-3 sm:p-4">
+                  <div className="attendance-captured-photo-frame">
+                    <img
+                      src={preview}
+                      alt="Foto selfie absensi yang akan dikirim"
+                      className="attendance-photo-preview w-full rounded-lg object-cover"
+                      data-testid="attendance-photo-preview"
+                    />
+                    <div className="attendance-photo-caption" role="status">
+                      <CheckCircle2 className="h-5 w-5 shrink-0" />
+                      <span>Selfie siap dikirim</span>
+                    </div>
+                  </div>
                   <Button
                     type="button"
                     variant="outline"
                     onClick={retakePhoto}
-                    className="mt-3 h-10 w-full rounded-lg border-slate-200 bg-white font-bold"
+                    className="mt-3 h-11 w-full rounded-lg border-slate-200 bg-white font-bold transition hover:border-emerald-700 hover:text-emerald-800"
                     data-testid="attendance-retake-photo-button"
                   >
                     <RefreshCw className="h-4 w-4" strokeWidth={1.7} />
@@ -480,8 +507,8 @@ export default function AttendancePage() {
                   </Button>
                 </div>
               ) : cameraActive ? (
-                <div className="space-y-3 p-4">
-                  <div className="relative overflow-hidden rounded-lg bg-black">
+                <div className="space-y-3 p-3 sm:p-4">
+                  <div className="attendance-camera-viewport relative overflow-hidden rounded-lg bg-slate-950">
                     <video
                       ref={videoRef}
                       muted
@@ -489,17 +516,26 @@ export default function AttendancePage() {
                       playsInline
                       onLoadedMetadata={() => setCameraReady(true)}
                       onCanPlay={() => setCameraReady(true)}
-                      className="aspect-square w-full scale-x-[-1] object-cover"
+                      className="h-full w-full scale-x-[-1] object-cover"
                       data-testid="attendance-camera-video"
                     />
-                    <div className="pointer-events-none absolute inset-6 rounded-full border-2 border-white/80" />
+                    <div className="pointer-events-none absolute inset-[8%] rounded-full border-2 border-white/80 shadow-[0_0_0_999px_rgba(15,23,42,0.16)]" />
+                    <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-slate-950/65 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-sm">
+                      <Camera className="h-3.5 w-3.5" /> Kamera depan
+                    </span>
+                    {!cameraReady && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/75 text-sm font-semibold text-white" role="status">
+                        <RefreshCw className="h-5 w-5 animate-spin" />
+                        Mengaktifkan kamera...
+                      </div>
+                    )}
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     <Button
                       type="button"
                       onClick={captureSelfie}
                       disabled={!cameraReady || validatingPhoto}
-                      className="h-11 rounded-lg bg-emerald-600 font-bold hover:bg-emerald-700"
+                      className="h-11 rounded-lg bg-emerald-700 font-bold shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-emerald-800 active:translate-y-0"
                       data-testid="attendance-capture-selfie-button"
                     >
                       <Camera className="h-4 w-4" strokeWidth={1.7} />
@@ -517,8 +553,8 @@ export default function AttendancePage() {
                   </div>
                 </div>
               ) : (
-                <div className="flex min-h-56 flex-col items-center justify-center gap-4 p-5 text-center">
-                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-emerald-700 shadow-sm">
+                <div className="attendance-camera-empty flex min-h-56 flex-col items-center justify-center gap-4 p-5 text-center">
+                  <span className="attendance-camera-icon flex h-14 w-14 items-center justify-center rounded-lg bg-white text-emerald-800">
                     <ShieldCheck className="h-7 w-7" strokeWidth={1.7} />
                   </span>
                   <div>
@@ -528,7 +564,7 @@ export default function AttendancePage() {
                     type="button"
                     onClick={startCamera}
                     disabled={!attendanceStatus?.can_submit || Boolean(attendanceStatusError)}
-                    className="h-11 rounded-lg bg-emerald-600 font-bold hover:bg-emerald-700"
+                    className="h-11 rounded-lg bg-emerald-700 font-bold shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-emerald-800 active:translate-y-0"
                     data-testid="attendance-start-camera-button"
                   >
                     <Camera className="h-4 w-4" strokeWidth={1.7} />
@@ -548,9 +584,9 @@ export default function AttendancePage() {
                 {locationStatus}
               </p>
             )}
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold leading-5 text-amber-800">
-              Foto ID card, foto dari galeri, kamera belakang, ruangan gelap/tertutup, dan wajah tidak jelas akan ditolak.
-            </div>
+            <p className="attendance-photo-hint text-xs leading-5">
+              Selfie kamera depan di area terbuka wajib. Foto ID card, galeri, dan kamera belakang ditolak.
+            </p>
             {photo && (
               <p className="text-xs text-slate-500" data-testid="attendance-photo-name">
                 {photo.name} - {(photo.size / 1024 / 1024).toFixed(2)} MB
@@ -571,19 +607,18 @@ export default function AttendancePage() {
             type="submit"
             data-testid="attendance-submit-button"
             disabled={submitting || !matchedMarketing || !attendanceStatus?.can_submit || Boolean(attendanceStatusError)}
-            className="h-12 w-full rounded-lg bg-emerald-600 text-base font-bold shadow-lg shadow-emerald-900/15 transition duration-200 hover:-translate-y-0.5 hover:bg-emerald-700"
+          className="h-12 w-full rounded-lg bg-emerald-800 text-base font-bold shadow-md shadow-emerald-950/10 transition duration-200 hover:-translate-y-0.5 hover:bg-emerald-900 active:translate-y-0 disabled:translate-y-0"
           >
             <ClipboardCheck className="mr-1 h-5 w-5" strokeWidth={1.7} />
             {submitting ? "Mengirim..." : attendanceStatus?.is_holiday ? "Libur Minggu" : attendanceStatus && !attendanceStatus.can_submit ? "Absensi Ditutup" : "Kirim Absensi"}
           </Button>
           </div>
           </form>
-
-        <p className="mt-5 text-center">
-          <a href="/login" className="text-sm font-semibold text-slate-500 transition-colors duration-200 hover:text-emerald-700" data-testid="login-link">
-            Masuk Admin / Marketing
-          </a>
-        </p>
+          <p className="mt-4 text-center">
+            <a href="/login" className="text-sm font-semibold text-slate-500 transition-colors hover:text-emerald-800" data-testid="login-link">
+              Masuk Admin / Marketing
+            </a>
+          </p>
         </section>
       </main>
     </div>
