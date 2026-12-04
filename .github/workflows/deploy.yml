@@ -9,6 +9,8 @@ on:
 env:
   BACKEND_SOURCE_DIR: /home/mitra-p24/absensip24/backend
   FRONTEND_RELEASE_DIR: /home/mitra-p24/absensip24/frontend/build
+  SERVER_HOST: 103.31.39.97
+  SERVER_PORT: "2222"
 
 jobs:
   deploy:
@@ -20,9 +22,9 @@ jobs:
 
       - name: Verify deployment configuration and SSH connectivity
         env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_HOST: ${{ env.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
-          SERVER_PORT: ${{ secrets.SERVER_PORT }}
+          SERVER_PORT: ${{ env.SERVER_PORT }}
           SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
         run: |
           python - <<'PY'
@@ -70,10 +72,10 @@ jobs:
       - name: Upload backend source
         uses: appleboy/scp-action@v0.1.7
         with:
-          host: ${{ secrets.SERVER_HOST }}
+          host: ${{ env.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
-          port: ${{ secrets.SERVER_PORT }}
+          port: ${{ env.SERVER_PORT }}
           source: "backend/*"
           target: /tmp/absensip24-deploy/backend
           strip_components: 1
@@ -82,10 +84,10 @@ jobs:
       - name: Upload frontend build
         uses: appleboy/scp-action@v0.1.7
         with:
-          host: ${{ secrets.SERVER_HOST }}
+          host: ${{ env.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
-          port: ${{ secrets.SERVER_PORT }}
+          port: ${{ env.SERVER_PORT }}
           source: "frontend/build/*"
           target: /tmp/absensip24-deploy/frontend
           strip_components: 2
@@ -94,10 +96,10 @@ jobs:
       - name: Install backend dependencies and restart services
         uses: appleboy/ssh-action@v1.0.3
         with:
-          host: ${{ secrets.SERVER_HOST }}
+          host: ${{ env.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
-          port: ${{ secrets.SERVER_PORT }}
+          port: ${{ env.SERVER_PORT }}
           script: |
             set -e
             BACKEND_DIR="${{ env.BACKEND_SOURCE_DIR }}"
